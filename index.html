@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verse Muncher</title>
+<style>
+  body { background:#0b0b1a; color:#eee; font-family:'Courier New',monospace; display:flex; flex-direction:column; align-items:center; margin:0; padding:12px; }
+  h1 { color:#ffd54a; margin:6px 0 2px; font-size:22px; letter-spacing:2px; }
+  #statbar { display:flex; gap:28px; font-size:15px; margin:4px 0; }
+  #statbar b { color:#ffd54a; }
+  #versebar { max-width:560px; min-height:44px; text-align:center; background:#141430; border:2px solid #2a2a5a; border-radius:8px; padding:6px 10px; margin:4px 0 8px; font-size:14px; line-height:1.5; }
+  #verseref { color:#8be9fd; font-size:11px; display:block; }
+  .w { margin:0 3px; color:#ddd; }
+  .w.next { color:#ffd54a; font-weight:bold; text-shadow:0 0 6px #ffd54a; }
+  .w.eaten { color:#333; }
+  .w.faded { color:transparent; text-shadow:none; }
+  .w.faded::after { content:"···"; color:#444; }
+  #speedrow { margin:2px 0 6px; font-size:13px; color:#889; }
+  .spd { background:#141430; color:#aab; border:1px solid #2a2a5a; border-radius:6px; padding:3px 12px; margin:0 3px; font-family:inherit; font-size:13px; cursor:pointer; }
+  .spd.on { background:#ffd54a; color:#000; border-color:#ffd54a; font-weight:bold; }
+  #wrap { position:relative; touch-action:none; }
+  canvas { background:#000; border:3px solid #2a2a5a; border-radius:6px; display:block; max-width:94vw; height:auto; touch-action:none; }
+  #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(0,0,20,0.85); font-size:20px; text-align:center; gap:12px; border-radius:6px; }
+  #overlay.hidden { display:none; }
+  #overlay .big { font-size:30px; color:#ffd54a; }
+  #overlay .sub { font-size:14px; color:#aaa; max-width:420px; line-height:1.5; }
+  footer { max-width:600px; margin-top:24px; font-size:12px; color:#889; line-height:1.6; border-top:1px solid #2a2a5a; padding-top:10px; }
+  footer h2 { font-size:13px; color:#aab; }
+</style>
+</head>
+<body>
+<h1>VERSE MUNCHER</h1>
+<div id="statbar">SCORE <b id="score">0</b> &nbsp; TIME <b id="time">90</b> &nbsp; LIVES <b id="lives">❤❤❤</b> &nbsp; VERSE <b id="level">1/3</b></div>
+<div id="versebar"><span id="verseref"></span><span id="words"></span></div>
+<div id="speedrow">⚙ SPEED <button class="spd" data-s="gentle">Gentle</button><button class="spd" data-s="classic">Classic</button><button class="spd" data-s="turbo">Turbo</button></div>
+<div id="wrap">
+  <canvas id="game" width="540" height="468"></canvas>
+  <div id="overlay"><div class="big" id="ovTitle">VERSE MUNCHER</div><div class="sub" id="ovMsg">Eat the words of the verse IN ORDER. The next word glows gold. Wrong word = stun! Ghosts hurt. Fruit adds time.<br><br>Pick a speed above, then press an arrow key — or swipe / tap — to start.</div></div>
+</div>
+
+<footer>
+<h2>Production prompt series:</h2>
+<ol>
+  <li>"Scaffold a single-file HTML5 canvas game called Verse Muncher: dark page, canvas, HUD divs for score/timer/lives/verse, an overlay for start/win/lose screens, and a requestAnimationFrame game loop with delta time."</li>
+  <li>"Add a 15x13 tile maze defined as an array of strings (# = wall, . = path), draw it with blue walls, and give the player grid-based Pac-Man movement with arrow keys, buffered turns, and wall collision."</li>
+  <li>"Add two ghosts with alternating chase/scatter AI (pick the passable neighbor tile closest to the target, never reverse), a 3-life system, position resets on death, and a game-over screen."</li>
+  <li>"Replace pellets with the words of a Bible verse scattered on path tiles: the next needed word glows gold, eating it scores and advances the verse, eating out of order stuns for 1 second with a buzz; show the verse in a HUD bar that fades two words every 12 seconds and blanks eaten words."</li>
+  <li>"Add cherry/grape fruit that spawns periodically and grants +15s to a round countdown timer, WebAudio waka/buzz/win sounds, three seeded 2 Corinthians verses with faster fading per level, and polish: victory screen, score bonuses, mouth animation, mobile swipe controls."</li>
+</ol>
+</footer>
+
+<script>
+'use strict';
+window.onerror = function(msg){ document.title = 'ERR: ' + msg; };
+
+// ---------- data ----------
+const VERSES = [
+  { ref: '2 Corinthians 4:8 (ESV)',
+    text: 'We are afflicted in every way but not crushed perplexed but not driven to despair' },
+  { ref: '2 Corinthians 5:17 (ESV)',
+    text: 'Therefore if anyone is in Christ he is a new creation The old has passed away behold the new has come' },
+  { ref: '2 Corinthians 12:9 (ESV)',
+    text: 'My grace is sufficient for you for my power is made perfect in weakness' },
+];
+const FADE_MS = [12000, 9000, 7000];   // per-level HUD fade cadence (two words each tick)
+
+const MAZE = [
+  '###############',
+  '#......#......#',
+  '#.####.#.####.#',
+  '#.#.........#.#',
+  '#.#.##.#.##.#.#',
+  '#......#......#',
+  '##.###.#.###.##',
+  '#......#......#',
+  '#.#.##.#.##.#.#',
+  '#.#.........#.#',
+  '#.####.#.####.#',
+  '#......#......#',
+  '###############',
+];
+const COLS = 15, ROWS = 13, TILE = 36;
+const PAC_START = { x: 7, y: 9 };
+const GHOST_STARTS = [ { x: 7, y: 3 }, { x: 1, y: 1 } ];
+const PAC_STEP_BASE = 170, GHOST_STEP_BASE = 250;   // ms per tile at Classic speed
+const SPEEDS = {
+  gentle:  { mult: 0.5, fade: 1.5 },    // 50% speed, verse fades 12s -> 18s
+  classic: { mult: 1.0, fade: 1.0 },
+  turbo:   { mult: 1.4, fade: 0.85 },
+};
+let speedName = 'gentle';               // Gentle is the default
+try { const s = localStorage.getItem('verse-muncher-speed'); if (SPEEDS[s]) speedName = s; } catch (e) { /* storage blocked; use default */ }
+const pacStep   = () => PAC_STEP_BASE   / SPEEDS[speedName].mult;
+const ghostStep = () => GHOST_STEP_BASE / SPEEDS[speedName].mult;
+const ROUND_SECS = 90;
+
+// ---------- helpers ----------
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const wall = (x, y) => x < 0 || y < 0 || x >= COLS || y >= ROWS || MAZE[y][x] === '#';
+const dist2 = (x, y, t) => (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y);
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+// ---------- audio ----------
+let ac = null;
+function audio() { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); return ac; }
+function tone(freq, dur, type, vol, slide) {
+  try {
+    const a = audio(), o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, a.currentTime);
+    if (slide) o.frequency.exponentialRampToValueAtTime(slide, a.currentTime + dur);
+    g.gain.setValueAtTime(vol, a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + dur);
+  } catch (e) { /* audio blocked; game plays silently */ }
+}
+let wakaHi = true;
+const sWaka  = () => { tone(wakaHi ? 440 : 300, 0.09, 'square', 0.15, wakaHi ? 300 : 440); wakaHi = !wakaHi; };
+const sBuzz  = () => tone(110, 0.35, 'sawtooth', 0.2, 70);
+const sFruit = () => { tone(660, 0.1, 'square', 0.15, 990); tone(990, 0.12, 'square', 0.12); };
+const sDeath = () => tone(400, 0.6, 'triangle', 0.2, 60);
+const sWin   = () => { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'square', 0.15), i * 130)); };
+
+// ---------- state ----------
+let state = 'ready';           // ready | play | dead | over | victory
+let level = 0, score = 0, lives = 3;
+let timeLeft = ROUND_SECS * 1000;
+let words = [], nextIdx = 0, fadedTo = 0, fadeTimer = 0;
+let pac, ghosts, stunUntil = 0, freezeUntil = 0;
+let fruit = null, fruitTimer = 0, fruitKind = 0;
+let modeTimer = 0, chase = true;
+let last = 0;
+
+function reachable(from) {
+  const seen = new Set([from.x + ',' + from.y]), q = [from];
+  while (q.length) {
+    const c = q.pop();
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const x = c.x + dx, y = c.y + dy, k = x + ',' + y;
+      if (!wall(x, y) && !seen.has(k)) { seen.add(k); q.push({ x, y }); }
+    }
+  }
+  return seen;
+}
+
+function startLevel(n) {
+  level = n;
+  const v = VERSES[level];
+  const cells = [];
+  const ok = reachable(PAC_START);
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    if (!wall(x, y) && ok.has(x + ',' + y)
+        && !(x === PAC_START.x && y === PAC_START.y)
+        && !GHOST_STARTS.some(g => g.x === x && g.y === y)) cells.push({ x, y });
+  }
+  shuffle(cells);
+  words = v.text.split(/\s+/).map((w, i) => ({ w, x: cells[i].x, y: cells[i].y, eaten: false }));
+  nextIdx = 0; fadedTo = 0; fadeTimer = 0;
+  timeLeft = ROUND_SECS * 1000;
+  fruit = null; fruitTimer = 0;
+  resetActors();
+  renderVerse();
+  $('verseref').textContent = v.ref;
+  $('level').textContent = (level + 1) + '/' + VERSES.length;
+}
+
+function resetActors() {
+  pac = { x: PAC_START.x, y: PAC_START.y, lx: PAC_START.x, ly: PAC_START.y, dx: 0, dy: 0, t: 0, mouth: 0 };
+  ghosts = GHOST_STARTS.map((g, i) => ({ x: g.x, y: g.y, lx: g.x, ly: g.y, dx: 0, dy: 0, t: 0,
+    color: i === 0 ? '#ff4d4d' : '#ff9ee0',
+    corner: i === 0 ? { x: 1, y: 1 } : { x: 13, y: 11 } }));
+  modeTimer = 0; chase = true;
+  stunUntil = 0;
+}
+
+// ---------- HUD ----------
+function renderVerse() {
+  $('words').innerHTML = words.map((w, i) => {
+    let cls = 'w';
+    if (w.eaten) cls += ' eaten';
+    else if (i === nextIdx) cls += ' next';
+    else if (i < fadedTo) cls += ' faded';
+    return '<span class="' + cls + '">' + (w.eaten ? '___' : w.w) + '</span>';
+  }).join(' ');
+  $('score').textContent = score;
+  $('lives').textContent = '❤'.repeat(lives) || '—';
+}
+
+function overlay(title, msg) {
+  $('ovTitle').textContent = title; $('ovMsg').innerHTML = msg;
+  $('overlay').classList.remove('hidden');
+}
+function hideOverlay() { $('overlay').classList.add('hidden'); }
+
+// ---------- input ----------
+let want = null;
+function beginIfWaiting() {
+  if (state === 'ready') { hideOverlay(); state = 'play'; }
+  else if (state === 'over' || state === 'victory') { score = 0; lives = 3; startLevel(0); hideOverlay(); state = 'play'; }
+}
+document.addEventListener('keydown', e => {
+  const map = { ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0] };
+  if (!map[e.key]) return;
+  e.preventDefault();
+  audio();
+  want = map[e.key];
+  beginIfWaiting();
+});
+
+// touch / swipe controls (mobile)
+const wrap = $('wrap');
+let touchStart = null;
+wrap.addEventListener('touchstart', e => { e.preventDefault(); audio(); touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: false });
+wrap.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+wrap.addEventListener('touchend', e => {
+  if (!touchStart) return;
+  const t = e.changedTouches[0], dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+  touchStart = null;
+  if (Math.abs(dx) >= 24 || Math.abs(dy) >= 24)
+    want = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+  beginIfWaiting();   // a plain tap also starts/restarts
+}, { passive: false });
+
+// speed setting
+function setSpeed(name) {
+  if (!SPEEDS[name]) return;
+  speedName = name;
+  try { localStorage.setItem('verse-muncher-speed', name); } catch (e) { /* storage blocked */ }
+  document.querySelectorAll('.spd').forEach(b => b.classList.toggle('on', b.dataset.s === name));
+}
+document.querySelectorAll('.spd').forEach(b => b.addEventListener('click', () => { setSpeed(b.dataset.s); b.blur(); }));
+
+// ---------- update ----------
+function update(dt) {
+  if (state !== 'play') return;
+  const now = performance.now();
+
+  timeLeft -= dt;
+  if (timeLeft <= 0) { timeLeft = 0; return gameOver("Time's up! The verse slipped away."); }
+  $('time').textContent = Math.ceil(timeLeft / 1000);
+
+  // HUD fade pressure
+  fadeTimer += dt;
+  if (fadeTimer >= FADE_MS[Math.min(level, FADE_MS.length - 1)] * SPEEDS[speedName].fade) {
+    fadeTimer = 0;
+    let n = 2;
+    while (n > 0 && fadedTo < words.length) { if (!words[fadedTo].eaten) n--; fadedTo++; }
+    renderVerse();
+  }
+
+  // fruit lifecycle
+  fruitTimer += dt;
+  if (!fruit && fruitTimer > 12000) {
+    fruitTimer = 0;
+    const spots = [];
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++)
+      if (!wall(x, y) && !words.some(w => !w.eaten && w.x === x && w.y === y)
+          && !(x === pac.x && y === pac.y)) spots.push({ x, y });
+    if (spots.length) { const s = spots[(Math.random() * spots.length) | 0];
+      fruit = { x: s.x, y: s.y, emoji: fruitKind++ % 2 ? '🍇' : '🍒', ttl: 9000 }; }
+  }
+  if (fruit) { fruit.ttl -= dt; if (fruit.ttl <= 0) fruit = null; }
+
+  if (now < freezeUntil) return;
+
+  // pac movement
+  if (now >= stunUntil) {
+    pac.t += dt; pac.mouth += dt;
+    if (pac.t >= pacStep()) {
+      pac.t = 0;
+      if (want && !wall(pac.x + want[0], pac.y + want[1])) { pac.dx = want[0]; pac.dy = want[1]; }
+      if ((pac.dx || pac.dy) && !wall(pac.x + pac.dx, pac.y + pac.dy)) {
+        pac.lx = pac.x; pac.ly = pac.y;
+        pac.x += pac.dx; pac.y += pac.dy;
+        onEnterTile();
+      } else { pac.lx = pac.x; pac.ly = pac.y; }
+    }
+  }
+
+  // ghost mode + movement
+  modeTimer += dt;
+  if (modeTimer > (chase ? 7000 : 4000)) { modeTimer = 0; chase = !chase; }
+  for (const g of ghosts) {
+    g.t += dt;
+    if (g.t >= ghostStep()) {
+      g.t = 0;
+      g.lx = g.x; g.ly = g.y;
+      const target = chase ? pac : g.corner;
+      const dirs = [[1,0],[-1,0],[0,1],[0,-1]].filter(d => !wall(g.x + d[0], g.y + d[1]));
+      let cands = dirs.filter(d => !(d[0] === -g.dx && d[1] === -g.dy));
+      if (!cands.length) cands = dirs;
+      cands.sort((a, b) => dist2(g.x + a[0], g.y + a[1], target) - dist2(g.x + b[0], g.y + b[1], target));
+      const pick = (cands.length > 1 && Math.random() < 0.15) ? cands[1] : cands[0];
+      g.dx = pick[0]; g.dy = pick[1]; g.x += g.dx; g.y += g.dy;
+    }
+    if (g.x === pac.x && g.y === pac.y) return caught();
+  }
+}
+
+function onEnterTile() {
+  const now = performance.now();
+  const hit = words.find(w => !w.eaten && w.x === pac.x && w.y === pac.y);
+  if (hit) {
+    if (hit === words[nextIdx]) {
+      hit.eaten = true; score += 10; sWaka();
+      nextIdx++;
+      while (nextIdx < words.length && words[nextIdx].eaten) nextIdx++;
+      renderVerse();
+      if (nextIdx >= words.length) return verseDone();
+    } else {
+      stunUntil = now + 1000; sBuzz();
+    }
+  }
+  if (fruit && fruit.x === pac.x && fruit.y === pac.y) {
+    timeLeft += 15000; score += 50; fruit = null; sFruit(); renderVerse();
+  }
+}
+
+function verseDone() {
+  score += 100; sWin(); renderVerse();
+  if (level + 1 >= VERSES.length) {
+    state = 'victory';
+    overlay('🏆 ALL VERSES HIDDEN IN YOUR HEART!', 'Final score: <b>' + score + '</b><br><br>"I have stored up your word in my heart" — Ps 119:11<br><br>Press an arrow key to play again.');
+  } else {
+    state = 'dead'; // brief pause reuse
+    overlay('✨ VERSE COMPLETE!', VERSES[level].ref + ' — memorized!<br>+100 bonus. Next verse fades faster…');
+    setTimeout(() => { startLevel(level + 1); hideOverlay(); state = 'play'; }, 2200);
+  }
+}
+
+function caught() {
+  lives--; sDeath(); renderVerse();
+  if (lives <= 0) return gameOver('The ghosts got you!');
+  resetActors();
+  freezeUntil = performance.now() + 1200;
+}
+
+function gameOver(why) {
+  state = 'over';
+  overlay('GAME OVER', why + '<br>Score: <b>' + score + '</b><br><br>Press an arrow key to try again.');
+}
+
+// ---------- draw ----------
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  // maze
+  ctx.fillStyle = '#1b1b6e';
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++)
+    if (MAZE[y][x] === '#') ctx.fillRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
+  // words
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w.eaten) continue;
+    const cx = w.x * TILE + TILE / 2, cy = w.y * TILE + TILE / 2;
+    if (i === nextIdx) {
+      ctx.fillStyle = '#ffd54a';
+      ctx.shadowColor = '#ffd54a'; ctx.shadowBlur = 10;
+      ctx.font = 'bold 10px Courier New';
+    } else {
+      ctx.fillStyle = '#9ad'; ctx.shadowBlur = 0;
+      ctx.font = '9px Courier New';
+    }
+    ctx.fillText(w.w, cx, cy, TILE - 4);
+    ctx.shadowBlur = 0;
+  }
+  // fruit
+  if (fruit) { ctx.font = '20px serif'; ctx.fillText(fruit.emoji, fruit.x * TILE + TILE / 2, fruit.y * TILE + TILE / 2); }
+  // pac (interpolated between last and current tile so low speeds glide smoothly)
+  const pp = Math.min(1, pac.t / pacStep());
+  const px = (pac.lx + (pac.x - pac.lx) * pp) * TILE + TILE / 2;
+  const py = (pac.ly + (pac.y - pac.ly) * pp) * TILE + TILE / 2;
+  const stunned = performance.now() < stunUntil;
+  const open = 0.25 + 0.2 * Math.sin(pac.mouth / 60);
+  const ang = Math.atan2(pac.dy, pac.dx || 1);
+  ctx.fillStyle = stunned && (performance.now() / 100 | 0) % 2 ? '#886' : '#ffe135';
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.arc(px, py, TILE / 2 - 4, ang + open, ang - open + Math.PI * 2);
+  ctx.closePath(); ctx.fill();
+  if (stunned) { ctx.fillStyle = '#fff'; ctx.font = 'bold 14px Courier New'; ctx.fillText('!', px, py - TILE / 2); }
+  // ghosts
+  for (const g of ghosts) {
+    const gp = Math.min(1, g.t / ghostStep());
+    const gx = (g.lx + (g.x - g.lx) * gp) * TILE + TILE / 2;
+    const gy = (g.ly + (g.y - g.ly) * gp) * TILE + TILE / 2, r = TILE / 2 - 5;
+    ctx.fillStyle = g.color;
+    ctx.beginPath();
+    ctx.arc(gx, gy - 2, r, Math.PI, 0);
+    ctx.lineTo(gx + r, gy + r - 2);
+    for (let k = 2; k >= -2; k--) ctx.lineTo(gx + (k / 2) * r, gy + r - 2 - (Math.abs(k) % 2 ? 5 : 0));
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(gx - 5, gy - 4, 4, 0, 7); ctx.arc(gx + 5, gy - 4, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#22c';
+    ctx.beginPath(); ctx.arc(gx - 5 + g.dx * 2, gy - 4 + g.dy * 2, 2, 0, 7); ctx.arc(gx + 5 + g.dx * 2, gy - 4 + g.dy * 2, 2, 0, 7); ctx.fill();
+  }
+}
+
+// ---------- loop ----------
+function loop(ts) {
+  const dt = Math.min(50, ts - last); last = ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+// headless self-test: open with #selftest to assert the speed setting changes movement math
+if (location.hash === '#selftest') {
+  const saved = speedName, out = [];
+  for (const n of ['gentle', 'classic', 'turbo']) { speedName = n; out.push(n + ':pac' + pacStep().toFixed(0) + '/ghost' + ghostStep().toFixed(0)); }
+  speedName = 'classic'; const c = pacStep();
+  speedName = 'gentle';  const okG = pacStep() === c * 2;
+  speedName = 'turbo';   const okT = Math.abs(pacStep() - c / 1.4) < 0.01;
+  speedName = saved;
+  document.title = (okG && okT ? 'SELFTEST-PASS ' : 'SELFTEST-FAIL ') + out.join(' ');
+}
+
+setSpeed(speedName);
+startLevel(0);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
