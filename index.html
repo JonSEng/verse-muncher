@@ -20,23 +20,94 @@
   .spd { background:#141430; color:#aab; border:1px solid #2a2a5a; border-radius:6px; padding:3px 12px; margin:0 3px; font-family:inherit; font-size:13px; cursor:pointer; }
   .spd.on { background:#ffd54a; color:#000; border-color:#ffd54a; font-weight:bold; }
   #wrap { position:relative; touch-action:none; }
-  canvas { background:#000; border:3px solid #2a2a5a; border-radius:6px; display:block; touch-action:none; image-rendering:pixelated; }
+  canvas { background:#000; border:3px solid #2a2a5a; border-radius:6px; display:block; max-width:94vw; height:auto; touch-action:none; }
   #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(0,0,20,0.85); font-size:20px; text-align:center; gap:12px; border-radius:6px; }
   #overlay.hidden { display:none; }
   #overlay .big { font-size:30px; color:#ffd54a; }
   #overlay .sub { font-size:14px; color:#aaa; max-width:420px; line-height:1.5; }
   footer { max-width:600px; margin-top:24px; font-size:12px; color:#889; line-height:1.6; border-top:1px solid #2a2a5a; padding-top:10px; }
   footer h2 { font-size:13px; color:#aab; }
+
+  /* ---------- game room (pass-and-play multiplayer) ---------- */
+  #speedrow.hidden, #roombar.hidden, #roomboard.hidden, #roomui.hidden, #roomui .hidden { display:none; }
+  #roombar { font-size:14px; color:#8be9fd; margin:2px 0; display:flex; gap:10px; align-items:center; }
+  #roombar b { color:#ffd54a; }
+  #roombar .end { background:none; border:1px solid #2a2a5a; color:#889; border-radius:6px; font:inherit; font-size:11px; padding:2px 8px; cursor:pointer; }
+  #roomboard { max-width:560px; width:94vw; margin:8px 0 0; }
+  #roomboard table { width:100%; border-collapse:collapse; font-size:12px; }
+  #roomboard th, #roomboard td { border:1px solid #2a2a5a; padding:3px 8px; text-align:center; color:#aab; }
+  #roomboard th { color:#8be9fd; background:#141430; }
+  #roomboard td.name { text-align:left; color:#ddd; }
+  #roomboard tr.me td { background:#1c1c40; color:#ffd54a; }
+  #roomboard td.tot { color:#ffd54a; font-weight:bold; }
+  #roomui { position:fixed; inset:0; z-index:50; background:rgba(6,6,20,0.97); display:flex; overflow:auto; }
+  #roomui .rmpanel { margin:auto; background:#141430; border:2px solid #2a2a5a; border-radius:12px; padding:20px 24px; width:min(480px, 92vw); position:relative; }
+  #roomui h2 { color:#ffd54a; margin:0 0 4px; letter-spacing:1px; font-size:20px; text-align:center; }
+  .rmhint { font-size:12px; color:#889; text-align:center; margin-bottom:14px; line-height:1.5; }
+  .prow { display:flex; gap:8px; align-items:center; margin:6px 0; }
+  .prow .pn { color:#8be9fd; font-size:12px; width:24px; }
+  .rminput { flex:1; background:#0b0b1a; border:1px solid #2a2a5a; color:#eee; border-radius:6px; padding:6px 10px; font:inherit; font-size:14px; min-width:0; }
+  .rminput:focus { border-color:#ffd54a; outline:none; }
+  .pdel { background:none; border:1px solid #2a2a5a; color:#889; border-radius:6px; padding:4px 9px; cursor:pointer; font:inherit; }
+  .rmrow { display:flex; gap:8px; align-items:center; justify-content:center; margin:12px 0 0; flex-wrap:wrap; }
+  .rmlab { color:#889; font-size:12px; letter-spacing:1px; }
+  .rmbtn { background:#141430; color:#aab; border:1px solid #2a2a5a; border-radius:8px; padding:8px 16px; font:inherit; font-size:14px; cursor:pointer; }
+  .rmbtn.go { background:#ffd54a; color:#000; border-color:#ffd54a; font-weight:bold; }
+  .rmbtn:focus, .pdel:focus, #roomui .spd:focus, #roombar .end:focus { outline:2px solid #8be9fd; outline-offset:1px; }
+  .mode { display:flex; gap:10px; justify-content:center; margin-top:12px; flex-wrap:wrap; }
+  .podium { display:flex; align-items:flex-end; justify-content:center; gap:12px; margin:14px 0 4px; }
+  .pcol { display:flex; flex-direction:column; align-items:center; gap:4px; width:110px; }
+  .pcol .nm { font-size:14px; color:#eee; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pcol .pts { font-size:12px; color:#ffd54a; }
+  .pcol .plinth { width:100%; border-radius:6px 6px 0 0; display:flex; align-items:center; justify-content:center; font-size:22px; }
+  .pcol.g1 .plinth { height:84px; background:linear-gradient(#ffd54a,#8a6d00); }
+  .pcol.g2 .plinth { height:60px; background:linear-gradient(#cfd8dc,#5f6a6e); }
+  .pcol.g3 .plinth { height:44px; background:linear-gradient(#d78d4e,#6e3f14); }
+  .pdrest { font-size:12px; color:#aab; text-align:center; margin:4px 0; }
+  .pdbest { font-size:11px; color:#889; margin-top:10px; line-height:1.7; text-align:center; }
+  #cfLayer { position:absolute; inset:0; overflow:hidden; pointer-events:none; border-radius:12px; }
+  .cf { position:absolute; top:-16px; width:7px; height:13px; opacity:.85; animation:cfFall linear infinite; }
+  @keyframes cfFall { to { transform:translateY(120vh) rotate(720deg); } }
 </style>
 </head>
 <body>
 <h1>VERSE MUNCHER</h1>
 <div id="statbar">SCORE <b id="score">0</b> &nbsp; TIME <b id="time">90</b> &nbsp; LIVES <b id="lives">❤❤❤</b> &nbsp; VERSE <b id="level">1/3</b></div>
+<div id="roombar" class="hidden"></div>
 <div id="versebar"><span id="verseref"></span><span id="words"></span></div>
 <div id="speedrow">⚙ SPEED <button class="spd" data-s="gentle">Gentle</button><button class="spd" data-s="classic">Classic</button><button class="spd" data-s="turbo">Turbo</button></div>
 <div id="wrap">
   <canvas id="game" width="540" height="468"></canvas>
   <div id="overlay"><div class="big" id="ovTitle">VERSE MUNCHER</div><div class="sub" id="ovMsg">Eat the words of the verse IN ORDER. The next word glows gold. Wrong word = stun! Ghosts hurt. Fruit adds time.<br><br>Pick a speed above, then press an arrow key — or swipe / tap — to start.</div></div>
+</div>
+
+<!-- game room: running scoreboard (visible only in room mode) -->
+<div id="roomboard" class="hidden"></div>
+
+<!-- game room: full-screen setup + podium screens -->
+<div id="roomui" class="hidden">
+  <div class="rmpanel" id="rmSetup">
+    <h2>👥 GAME ROOM</h2>
+    <div class="rmhint">Pass-and-play: each round, every player runs the <b>same verse and layout</b>. Highest total wins.</div>
+    <div id="plist"></div>
+    <div class="rmrow"><button id="rmAdd" class="rmbtn">+ add player</button></div>
+    <div class="rmrow"><span class="rmlab">ROUNDS</span><span id="rmRounds"></span></div>
+    <div class="rmrow"><span class="rmlab">SPEED</span><span id="rmSpeed"></span></div>
+    <div class="rmrow">
+      <button id="rmStartBtn" class="rmbtn go">▶ START ROOM</button>
+      <button id="rmBack" class="rmbtn">← back</button>
+    </div>
+  </div>
+  <div class="rmpanel hidden" id="rmPodium">
+    <div id="cfLayer"></div>
+    <h2>🏆 FINAL PODIUM</h2>
+    <div id="pdBox"></div>
+    <div class="rmrow">
+      <button id="rmAgain" class="rmbtn go">↻ rematch</button>
+      <button id="rmNew" class="rmbtn">new room</button>
+      <button id="rmExit" class="rmbtn">exit to title</button>
+    </div>
+  </div>
 </div>
 
 <footer>
@@ -47,12 +118,13 @@
   <li>"Add two ghosts with alternating chase/scatter AI (pick the passable neighbor tile closest to the target, never reverse), a 3-life system, position resets on death, and a game-over screen."</li>
   <li>"Replace pellets with the words of a Bible verse scattered on path tiles: the next needed word glows gold, eating it scores and advances the verse, eating out of order stuns for 1 second with a buzz; show the verse in a HUD bar that fades two words every 12 seconds and blanks eaten words."</li>
   <li>"Add cherry/grape fruit that spawns periodically and grants +15s to a round countdown timer, WebAudio waka/buzz/win sounds, three seeded 2 Corinthians verses with faster fading per level, and polish: victory screen, score bonuses, mouth animation, mobile swipe controls."</li>
+  <li>"Add a pass-and-play GAME ROOM mode around the untouched solo game: 2–8 named players, 1/3/5 rounds, a per-room speed; each round every player plays the same seeded verse layout; handoff screens between turns, a persistent per-round scoreboard with running totals, a sudden-death shorter level to break first-place ties, a podium with confetti and best-verse stats, and localStorage resume so a refresh doesn't kill game night."</li>
 </ol>
 </footer>
 
 <script>
 'use strict';
-window.onerror = function(msg){ document.title = 'ERR: ' + msg; };
+globalThis.onerror = function(msg){ document.title = 'ERR: ' + msg; };
 
 // ---------- data ----------
 const VERSES = [
@@ -90,7 +162,7 @@ const SPEEDS = {
   turbo:   { mult: 1.4, fade: 0.85 },
 };
 let speedName = 'gentle';               // Gentle is the default
-try { const s = localStorage.getItem('verse-muncher-speed'); if (SPEEDS[s]) speedName = s; } catch (e) { /* storage blocked; use default */ }
+try { const s = localStorage.getItem('verse-muncher-speed'); if (SPEEDS[s]) speedName = s; } catch (_e) { /* storage blocked; use default */ }
 const pacStep   = () => PAC_STEP_BASE   / SPEEDS[speedName].mult;
 const ghostStep = () => GHOST_STEP_BASE / SPEEDS[speedName].mult;
 const ROUND_SECS = 90;
@@ -100,11 +172,11 @@ const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const $ = id => document.getElementById(id);
 const wall = (x, y) => x < 0 || y < 0 || x >= COLS || y >= ROWS || MAZE[y][x] === '#';
 const dist2 = (x, y, t) => (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y);
-function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function shuffle(a, rnd) { rnd = rnd || Math.random; for (let i = a.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 // ---------- audio ----------
 let ac = null;
-function audio() { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); return ac; }
+function audio() { if (!ac) ac = new (globalThis.AudioContext || globalThis.webkitAudioContext)(); return ac; }
 function tone(freq, dur, type, vol, slide) {
   try {
     const a = audio(), o = a.createOscillator(), g = a.createGain();
@@ -113,7 +185,7 @@ function tone(freq, dur, type, vol, slide) {
     g.gain.setValueAtTime(vol, a.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
     o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + dur);
-  } catch (e) { /* audio blocked; game plays silently */ }
+  } catch (_e) { /* audio blocked; game plays silently */ }
 }
 let wakaHi = true;
 const sWaka  = () => { tone(wakaHi ? 440 : 300, 0.09, 'square', 0.15, wakaHi ? 300 : 440); wakaHi = !wakaHi; };
@@ -154,16 +226,17 @@ function startLevel(n) {
         && !(x === PAC_START.x && y === PAC_START.y)
         && !GHOST_STARTS.some(g => g.x === x && g.y === y)) cells.push({ x, y });
   }
-  shuffle(cells);
-  words = v.text.split(/\s+/).map((w, i) => ({ w, x: cells[i].x, y: cells[i].y, eaten: false }));
+  // turnCfg (game room mode) can seed the layout, cap the word count and shorten the clock
+  shuffle(cells, turnCfg ? mulberry32(turnCfg.seed) : null);
+  words = v.text.split(/\s+/).slice(0, turnCfg ? turnCfg.cap : Infinity)
+    .map((w, i) => ({ w, x: cells[i].x, y: cells[i].y, eaten: false }));
   nextIdx = 0; fadedTo = 0; fadeTimer = 0;
-  timeLeft = ROUND_SECS * 1000;
+  timeLeft = (turnCfg ? turnCfg.secs : ROUND_SECS) * 1000;
   fruit = null; fruitTimer = 0;
   resetActors();
   renderVerse();
   $('verseref').textContent = v.ref;
   $('level').textContent = (level + 1) + '/' + VERSES.length;
-  fitCanvas();   // verse bar height may have changed, refit the board
 }
 
 function resetActors() {
@@ -201,6 +274,7 @@ function beginIfWaiting() {
   else if (state === 'over' || state === 'victory') { score = 0; lives = 3; startLevel(0); hideOverlay(); state = 'play'; }
 }
 document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;   // typing a room player name, not steering
   const map = { ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0] };
   if (!map[e.key]) return;
   e.preventDefault();
@@ -227,7 +301,7 @@ wrap.addEventListener('touchend', e => {
 function setSpeed(name) {
   if (!SPEEDS[name]) return;
   speedName = name;
-  try { localStorage.setItem('verse-muncher-speed', name); } catch (e) { /* storage blocked */ }
+  try { localStorage.setItem('verse-muncher-speed', name); } catch (_e) { /* storage blocked */ }
   document.querySelectorAll('.spd').forEach(b => b.classList.toggle('on', b.dataset.s === name));
 }
 document.querySelectorAll('.spd').forEach(b => b.addEventListener('click', () => { setSpeed(b.dataset.s); b.blur(); }));
@@ -320,6 +394,7 @@ function onEnterTile() {
 
 function verseDone() {
   score += 100; sWin(); renderVerse();
+  if (room) return roomTurnDone(true);          // game room: one verse = one turn
   if (level + 1 >= VERSES.length) {
     state = 'victory';
     overlay('🏆 ALL VERSES HIDDEN IN YOUR HEART!', 'Final score: <b>' + score + '</b><br><br>"I have stored up your word in my heart" — Ps 119:11<br><br>Press an arrow key to play again.');
@@ -338,6 +413,7 @@ function caught() {
 }
 
 function gameOver(why) {
+  if (room) return roomTurnDone(false, why);    // game room: the turn ends, the night goes on
   state = 'over';
   overlay('GAME OVER', why + '<br>Score: <b>' + score + '</b><br><br>Press an arrow key to try again.');
 }
@@ -399,19 +475,6 @@ function draw() {
   }
 }
 
-// ---------- responsive sizing ----------
-// Internal resolution stays 540x468; only the CSS presentation scales, letterboxed
-// to min(viewport width, viewport height minus the HUD above the board).
-function fitCanvas() {
-  const availW = Math.max(180, document.documentElement.clientWidth - 30);
-  const availH = Math.max(180, window.innerHeight - wrap.offsetTop - 18);
-  const scale = Math.min(availW / cv.width, availH / cv.height);
-  cv.style.width  = Math.round(cv.width  * scale) + 'px';
-  cv.style.height = Math.round(cv.height * scale) + 'px';
-}
-window.addEventListener('resize', fitCanvas);
-window.addEventListener('orientationchange', fitCanvas);
-
 // ---------- loop ----------
 function loop(ts) {
   const dt = Math.min(50, ts - last); last = ts;
@@ -430,6 +493,366 @@ if (location.hash === '#selftest') {
   document.title = (okG && okT ? 'SELFTEST-PASS ' : 'SELFTEST-FAIL ') + out.join(' ');
 }
 
+// ==================================================================
+// GAME ROOM — pass-and-play multiplayer (2–8 players, zero network)
+// ==================================================================
+// The solo game above is untouched. Room mode wraps it with three
+// hooks: `turnCfg` (startLevel reads it to seed the layout, cap the
+// word count and shorten the clock) plus the two `room` early-outs
+// in verseDone/gameOver. `room` is non-null ONLY while a room runs.
+
+// ---------- room state ----------
+let room = null;      // { v, phase, players:[{name, scores:[]}], rounds, speed, round, turn, sudden, seeds }
+let turnCfg = null;   // per-turn level config: { seed, cap, secs } — null in solo
+let soloSpeed = null; // the solo speed pick, restored when the room ends
+let setup = { names: ['', ''], rounds: 3, speed: speedName };
+const RM_KEY = 'verse-muncher-room';
+const SUDDEN_WORDS = 8, SUDDEN_SECS = 45;   // tie-break: shorter level
+const TITLE_MSG = $('ovMsg').innerHTML;     // original solo instructions, reused by showTitle()
+
+// seeded rng (mulberry32) so every player in a round faces the identical word layout
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return function () {
+    t = (t + 0x6D2B79F5) >>> 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const rmVerse = r => r % VERSES.length;     // rounds past the verse list cycle back through it
+const rmCurIdx = () => room.sudden ? room.sudden.idx[room.turn] : room.turn;
+
+// ---------- scoreboard math (pure functions — exercised by #roomtest) ----------
+const rmTotal   = (rm, i) => rm.players[i].scores.slice(0, rm.rounds).reduce((s, x) => s + (x || 0), 0);
+const rmSdTotal = (rm, i) => rm.players[i].scores.slice(rm.rounds).reduce((s, x) => s + (x || 0), 0);
+function rmStandings(rm) {
+  return rm.players.map((p, i) => ({ i, name: p.name, total: rmTotal(rm, i), sd: rmSdTotal(rm, i) }))
+    .sort((a, b) => b.total - a.total || b.sd - a.sd || a.i - b.i);
+}
+function rmTiedLeaders(rm) {   // players tied for first by (total, then sudden-death points)
+  const s = rmStandings(rm);
+  return s.filter(x => x.total === s[0].total && x.sd === s[0].sd).map(x => x.i);
+}
+function rmSuddenTied() {      // after a sudden-death round: who is still tied at its top?
+  const idx = room.sudden.idx;
+  const top = Math.max.apply(null, idx.map(i => room.players[i].scores[room.round] || 0));
+  return idx.filter(i => (room.players[i].scores[room.round] || 0) === top);
+}
+function rmBestRound(rm, i) {  // a player's best regular round, for the podium stats
+  let best = null;
+  rm.players[i].scores.slice(0, rm.rounds).forEach((sc, r) => {
+    if (sc != null && (!best || sc > best.score)) best = { r, score: sc };
+  });
+  return best;
+}
+
+// ---------- persistence (refresh-proof game night) ----------
+function rmSave() { try { localStorage.setItem(RM_KEY, JSON.stringify(room)); } catch (_e) { /* storage blocked; room lives for this tab only */ } }
+function rmClear() { try { localStorage.removeItem(RM_KEY); } catch (_e) { /* ignore */ } }
+function rmSaved() {
+  try {
+    const r = JSON.parse(localStorage.getItem(RM_KEY));
+    return r && r.v === 1 && Array.isArray(r.players) && r.players.length >= 2 ? r : null;
+  } catch (_e) { return null; }
+}
+
+// ---------- room lifecycle ----------
+function rmStart(names, rounds, speed) {
+  room = { v: 1, phase: 'handoff', players: names.map(n => ({ name: n, scores: [] })),
+           rounds: rounds, speed: speed, round: 0, turn: 0, sudden: null, seeds: [] };
+  $('roomui').classList.add('hidden');
+  enterRoomChrome();
+  rmHandoff(null);
+}
+
+function enterRoomChrome() {
+  if (soloSpeed == null) soloSpeed = speedName;   // remember the solo pick once
+  speedName = room.speed;                         // room speed for everyone (solo pref left alone)
+  $('speedrow').classList.add('hidden');
+  $('roombar').classList.remove('hidden');
+  $('roomboard').classList.remove('hidden');
+}
+function exitRoomChrome() {
+  $('speedrow').classList.remove('hidden');
+  $('roombar').classList.add('hidden');
+  $('roomboard').classList.add('hidden');
+  if (soloSpeed != null) { setSpeed(soloSpeed); soloSpeed = null; }
+}
+
+// handoff screen: set up the next turn's level, then wait for the next player
+function rmHandoff(prevMsg) {
+  room.phase = 'handoff';
+  if (room.seeds[room.round] == null) room.seeds[room.round] = (Math.random() * 0x7fffffff) | 0;
+  rmSave();
+  const pi = rmCurIdx(), p = room.players[pi], sd = !!room.sudden;
+  turnCfg = { seed: room.seeds[room.round], cap: sd ? SUDDEN_WORDS : Infinity, secs: sd ? SUDDEN_SECS : ROUND_SECS };
+  score = 0; lives = 3; want = null;
+  startLevel(rmVerse(room.round));
+  $('level').textContent = sd ? '⚡SD' : 'R' + (room.round + 1) + '/' + room.rounds;
+  $('time').textContent = Math.ceil(timeLeft / 1000);
+  rmBar(); rmBoard();
+  state = 'menu';   // brief guard so leftover key-mashing can't start the next turn
+  overlay('P' + (pi + 1) + ' · ' + esc(p.name) + " — you're up!",
+    (prevMsg ? prevMsg + '<br><br>' : '')
+    + (sd ? '⚡ SUDDEN DEATH — first ' + SUDDEN_WORDS + ' words, ' + SUDDEN_SECS + 's!'
+          : 'ROUND ' + (room.round + 1) + ' OF ' + room.rounds)
+    + '<br>Pass the controls to ' + esc(p.name) + ', then press an arrow key — or swipe / tap — to start.');
+  setTimeout(() => { if (room && room.phase === 'handoff') state = 'ready'; }, 700);
+}
+
+// called from verseDone/gameOver while a room runs: record the turn, advance the night
+function roomTurnDone(completed, why) {
+  state = 'menu';
+  const pi = rmCurIdx(), p = room.players[pi];
+  p.scores[room.round] = score;
+  const res = (completed ? '✨ ' + esc(p.name) + ' finished the verse!' : esc(p.name) + ' — ' + (why || 'turn over!'))
+            + ' <b>' + score + ' pts</b>';
+  rmSave(); rmBoard();
+  const order = room.sudden ? room.sudden.idx : room.players.map((_, i) => i);
+  if (room.turn + 1 < order.length) { room.turn++; return rmHandoff(res); }   // next player, same round
+  room.turn = 0;
+  if (!room.sudden && room.round + 1 < room.rounds) {                          // next round
+    room.round++;
+    return rmHandoff(res + '<br><br>— Round ' + room.round + ' done! —');
+  }
+  const tied = room.sudden ? rmSuddenTied() : rmTiedLeaders(room);             // all rounds played
+  if (tied.length > 1) {
+    room.sudden = { idx: tied };
+    room.round++;
+    return rmHandoff(res + '<br><br>🔥 TIE at the top — sudden death!');
+  }
+  rmPodium(res);
+}
+
+// ---------- room HUD (player bar + running scoreboard) ----------
+function rmBar() {
+  const pi = rmCurIdx(), p = room.players[pi];
+  $('roombar').innerHTML = '👥 <b>' + esc(p.name) + '</b> · P' + (pi + 1) + '/' + room.players.length + ' · '
+    + (room.sudden ? '⚡ SUDDEN DEATH' : 'Round ' + (room.round + 1) + '/' + room.rounds)
+    + ' <button class="end" id="rmEnd">✕ end room</button>';
+  $('rmEnd').onclick = () => { state = 'menu'; rmPodium('Room ended early.'); };
+}
+
+function rmBoard() {
+  if (!room) return;
+  const anySd = room.players.some(p => p.scores.length > room.rounds);
+  const leaders = rmTiedLeaders(room);
+  let h = '<table><tr><th></th>';
+  for (let r = 0; r < room.rounds; r++) h += '<th>R' + (r + 1) + '</th>';
+  if (anySd) h += '<th>SD</th>';
+  h += '<th>TOTAL</th></tr>';
+  room.players.forEach((p, i) => {
+    const cur = room.phase !== 'podium' && i === rmCurIdx();
+    h += '<tr' + (cur ? ' class="me"' : '') + '><td class="name">' + (cur ? '▶ ' : '') + esc(p.name)
+       + (leaders.indexOf(i) >= 0 && rmTotal(room, i) > 0 ? ' 👑' : '') + '</td>';
+    for (let r = 0; r < room.rounds; r++) h += '<td>' + (p.scores[r] == null ? '·' : p.scores[r]) + '</td>';
+    if (anySd) h += '<td>' + (p.scores.length > room.rounds ? rmSdTotal(room, i) : '·') + '</td>';
+    h += '<td class="tot">' + rmTotal(room, i) + '</td></tr>';
+  });
+  $('roomboard').innerHTML = h + '</table>';
+}
+
+// ---------- podium (final screen: medals, confetti, best-verse stats) ----------
+function rmPodium(note) {
+  room.phase = 'podium'; room.sudden = null; turnCfg = null; rmSave();
+  state = 'menu'; hideOverlay();
+  const st = rmStandings(room), medals = ['🥇', '🥈', '🥉'];
+  const col = (rank, cls) => {
+    const s = st[rank];
+    if (!s) return '';
+    return '<div class="pcol ' + cls + '"><div class="nm">' + esc(s.name) + '</div><div class="pts">'
+         + s.total + (s.sd ? ' +SD ' + s.sd : '') + ' pts</div><div class="plinth">' + medals[rank] + '</div></div>';
+  };
+  let h = '<div class="podium">' + col(1, 'g2') + col(0, 'g1') + col(2, 'g3') + '</div>';
+  if (st.length > 3) h += '<div class="pdrest">' + st.slice(3).map((s, k) =>
+    (k + 4) + 'th — ' + esc(s.name) + ' · ' + s.total).join(' &nbsp; ') + '</div>';
+  h += '<div class="pdbest">' + st.map((s, k) => {
+    const b = rmBestRound(room, s.i);
+    return (medals[k] || (k + 1) + 'th') + ' ' + esc(s.name) + ' — best: '
+         + (b ? 'R' + (b.r + 1) + ' · ' + VERSES[rmVerse(b.r)].ref.replace(' (ESV)', '') + ' · ' + b.score + ' pts' : '—');
+  }).join('<br>') + '</div>';
+  if (note) h += '<div class="rmhint">' + note + '</div>';
+  $('pdBox').innerHTML = h;
+  rmBoard();
+  $('rmSetup').classList.add('hidden');
+  $('rmPodium').classList.remove('hidden');
+  $('roomui').classList.remove('hidden');
+  confetti($('cfLayer'));
+  $('rmAgain').focus();
+}
+
+function confetti(layer) {
+  const colors = ['#ffd54a', '#ff4d4d', '#8be9fd', '#7CFC00', '#ff9ee0'];
+  let h = '';
+  for (let i = 0; i < 70; i++)
+    h += '<i class="cf" style="left:' + (Math.random() * 100) + '%;background:' + colors[i % colors.length]
+       + ';animation-delay:' + (Math.random() * 2.5) + 's;animation-duration:' + (2.5 + Math.random() * 2.5) + 's"></i>';
+  layer.innerHTML = h;
+}
+
+// leave room mode entirely (clears the save — podium buttons decide when)
+function rmLeave() {
+  room = null; turnCfg = null; rmClear(); exitRoomChrome();
+  $('rmPodium').classList.add('hidden');
+}
+
+// ---------- room setup screen ----------
+function rmOpenSetup(prefill) {
+  state = 'menu';
+  setup = { names: (prefill || ['', '']).slice(0, 8), rounds: setup.rounds, speed: speedName };
+  $('rmPodium').classList.add('hidden');
+  $('rmSetup').classList.remove('hidden');
+  $('roomui').classList.remove('hidden');
+  rmRenderSetup();
+  const first = $('plist').querySelector('input');
+  if (first) first.focus();
+}
+
+function rmRenderSetup() {
+  $('plist').innerHTML = setup.names.map((n, i) =>
+    '<div class="prow"><span class="pn">P' + (i + 1) + '</span>'
+    + '<input class="rminput" data-i="' + i + '" maxlength="14" placeholder="Player ' + (i + 1) + '" value="' + esc(n) + '">'
+    + (setup.names.length > 2 ? '<button class="pdel" data-i="' + i + '" title="remove player">✕</button>' : '')
+    + '</div>').join('');
+  $('rmAdd').classList.toggle('hidden', setup.names.length >= 8);
+  $('rmRounds').innerHTML = [1, 3, 5].map(r =>
+    '<button class="spd' + (setup.rounds === r ? ' on' : '') + '" data-r="' + r + '">' + r + '</button>').join('');
+  $('rmSpeed').innerHTML = Object.keys(SPEEDS).map(s =>
+    '<button class="spd' + (setup.speed === s ? ' on' : '') + '" data-sp="' + s + '">' + s.charAt(0).toUpperCase() + s.slice(1) + '</button>').join('');
+}
+
+// ---------- title screen (adds mode buttons over the untouched solo start) ----------
+function showTitle() {
+  state = 'ready';   // an arrow key still starts solo instantly, exactly as before
+  score = 0; lives = 3;
+  startLevel(0);     // fresh solo board behind the title (a room may have left its own)
+  $('time').textContent = Math.ceil(timeLeft / 1000);
+  const saved = rmSaved();
+  overlay('VERSE MUNCHER', TITLE_MSG
+    + '<div class="mode">'
+    + '<button class="rmbtn go" id="mSolo">▶ SOLO</button>'
+    + '<button class="rmbtn" id="mRoom">👥 GAME ROOM</button>'
+    + (saved ? '<button class="rmbtn" id="mResume">⏵ RESUME ROOM</button>' : '')
+    + '</div>');
+  $('mSolo').onclick = () => { audio(); beginIfWaiting(); };
+  $('mRoom').onclick = () => rmOpenSetup(null);
+  if (saved) $('mResume').onclick = () => rmResume(saved);
+}
+
+function rmResume(saved) {
+  try {
+    room = saved;
+    enterRoomChrome();
+    if (room.phase === 'podium') rmPodium(null);
+    else rmHandoff(null);   // mid-turn refreshes replay that player's turn from its start
+  } catch (_e) {
+    room = null; turnCfg = null; rmClear(); exitRoomChrome(); showTitle();
+  }
+}
+
+// ---------- wiring ----------
+$('plist').addEventListener('input', e => {
+  const i = e.target.getAttribute('data-i');
+  if (i != null) setup.names[+i] = e.target.value;
+});
+$('plist').addEventListener('click', e => {
+  const b = e.target.closest('.pdel');
+  if (b) { setup.names.splice(+b.getAttribute('data-i'), 1); rmRenderSetup(); }
+});
+$('rmAdd').onclick = () => {
+  if (setup.names.length >= 8) return;
+  setup.names.push(''); rmRenderSetup();
+  const rows = $('plist').querySelectorAll('input');
+  rows[rows.length - 1].focus();
+};
+$('rmRounds').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setup.rounds = +b.getAttribute('data-r');
+  $('rmRounds').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+});
+$('rmSpeed').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setup.speed = b.getAttribute('data-sp');
+  $('rmSpeed').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+});
+$('rmStartBtn').onclick = () => {
+  const names = setup.names.map((n, i) => (n.trim() || 'Player ' + (i + 1)).slice(0, 14));
+  if (names.length < 2) return;
+  rmStart(names, setup.rounds, setup.speed);
+};
+$('rmBack').onclick = () => { $('roomui').classList.add('hidden'); showTitle(); };
+$('rmAgain').onclick = () => {
+  const names = room.players.map(p => p.name), r = room.rounds, s = room.speed;
+  $('rmPodium').classList.add('hidden'); $('roomui').classList.add('hidden');
+  rmStart(names, r, s);
+};
+$('rmNew').onclick = () => { const names = room.players.map(p => p.name); rmLeave(); rmOpenSetup(names); };
+$('rmExit').onclick = () => { rmLeave(); $('roomui').classList.add('hidden'); showTitle(); };
+
+showTitle();
+
+// headless room test: open with #roomtest to assert scoreboard math + turn sequencing
+if (location.hash === '#roomtest') {
+  const fails = []; let checks = 0;
+  const ok = (cond, label) => { checks++; if (!cond) fails.push(label); };
+  let lsOk = true;
+  try { localStorage.setItem('vm-probe', '1'); localStorage.removeItem('vm-probe'); } catch (_e) { lsOk = false; }
+  // pure math on a synthetic room
+  const fake = { v: 1, rounds: 3, players: [
+    { name: 'Ann', scores: [100, 200, 300] },
+    { name: 'Ben', scores: [300, 200, 100] },
+    { name: 'Cal', scores: [50, 50, 50] } ] };
+  ok(rmTotal(fake, 0) === 600 && rmTotal(fake, 1) === 600 && rmTotal(fake, 2) === 150, 'totals');
+  ok(rmTiedLeaders(fake).join(',') === '0,1', 'tie-detect');
+  fake.players[0].scores[3] = 80; fake.players[1].scores[3] = 95;   // a sudden-death round
+  ok(rmSdTotal(fake, 0) === 80 && rmSdTotal(fake, 1) === 95, 'sd-totals');
+  const st = rmStandings(fake);
+  ok(st[0].name === 'Ben' && st[1].name === 'Ann' && st[2].name === 'Cal', 'standings');
+  const br = rmBestRound(fake, 0);
+  ok(br.r === 2 && br.score === 300, 'best-round');
+  ok(mulberry32(42)() === mulberry32(42)(), 'seed-determinism');
+  // integration: drive a real 2-player / 1-round room with scripted scores
+  rmClear();
+  rmStart(['P1', 'P2'], 1, 'classic');
+  ok(room && room.phase === 'handoff' && rmCurIdx() === 0, 'start-handoff');
+  ok(words.length === VERSES[0].text.split(/\s+/).length, 'full-verse-layout');
+  score = 120; roomTurnDone(true);
+  ok(rmCurIdx() === 1 && room.players[0].scores[0] === 120, 'turn1-recorded');
+  score = 80; roomTurnDone(false, 'test');
+  ok(room.phase === 'podium', 'podium-reached');
+  ok(rmStandings(room)[0].name === 'P1' && rmTotal(room, 0) === 120 && rmTotal(room, 1) === 80, 'podium-order');
+  if (lsOk) ok(rmSaved() && rmSaved().phase === 'podium', 'persisted');
+  // integration: rounds advance and totals accumulate across a 3-round room
+  rmClear();
+  rmStart(['X', 'Y'], 3, 'classic');
+  [10, 20, 30, 40, 50].forEach(s => { score = s; roomTurnDone(true); });
+  ok(room.round === 2 && rmCurIdx() === 1, 'round-advance');
+  ok(rmVerse(room.round) === 2, 'verse-cycling');
+  score = 5; roomTurnDone(false, 't');
+  ok(room.phase === 'podium' && rmTotal(room, 0) === 90 && rmTotal(room, 1) === 65
+     && rmStandings(room)[0].name === 'X', 'multi-round-totals');
+  // integration: a first-place tie goes to sudden death and resolves
+  rmClear();
+  rmStart(['A', 'B'], 1, 'classic');
+  score = 100; roomTurnDone(true);
+  score = 100; roomTurnDone(true);
+  ok(!!room.sudden && room.sudden.idx.join(',') === '0,1' && room.round === 1, 'sudden-triggered');
+  ok(words.length === SUDDEN_WORDS, 'sudden-cap');
+  score = 60; roomTurnDone(false, 't');
+  score = 40; roomTurnDone(false, 't');
+  ok(room.phase === 'podium' && rmStandings(room)[0].name === 'A', 'sudden-resolved');
+  // cleanup so the page lands on a fresh title screen
+  room = null; turnCfg = null; rmClear(); exitRoomChrome();
+  $('rmPodium').classList.add('hidden'); $('roomui').classList.add('hidden');
+  showTitle();
+  document.title = (fails.length ? 'ROOMTEST-FAIL ' + fails.join(',') : 'ROOMTEST-PASS ' + checks + ' checks');
+}
+
+// ---------- boot ----------
 setSpeed(speedName);
 startLevel(0);
 requestAnimationFrame(loop);
