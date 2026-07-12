@@ -119,6 +119,7 @@
   <li>"Replace pellets with the words of a Bible verse scattered on path tiles: the next needed word glows gold, eating it scores and advances the verse, eating out of order stuns for 1 second with a buzz; show the verse in a HUD bar that fades two words every 12 seconds and blanks eaten words."</li>
   <li>"Add cherry/grape fruit that spawns periodically and grants +15s to a round countdown timer, WebAudio waka/buzz/win sounds, three seeded 2 Corinthians verses with faster fading per level, and polish: victory screen, score bonuses, mouth animation, mobile swipe controls."</li>
   <li>"Add a pass-and-play GAME ROOM mode around the untouched solo game: 2–8 named players, 1/3/5 rounds, a per-room speed; each round every player plays the same seeded verse layout; handoff screens between turns, a persistent per-round scoreboard with running totals, a sudden-death shorter level to break first-place ties, a podium with confetti and best-verse stats, and localStorage resume so a refresh doesn't kill game night."</li>
+  <li>"Add a custom photo enemy: embed a small square headshot as a base64 data URI so the file stays self-contained, draw it circular-cropped with a pulsing red-purple aura and a '!!' flash on turns, wake it 15 seconds into each round with a screen dim + low WebAudio sting + 'RANDY AWAKENS' banner, make it 20% faster than the ghosts, and have it slowly double in size — collision radius included — the longer it stays awake, resetting each life."</li>
 </ol>
 </footer>
 
@@ -167,6 +168,18 @@ const pacStep   = () => PAC_STEP_BASE   / SPEEDS[speedName].mult;
 const ghostStep = () => GHOST_STEP_BASE / SPEEDS[speedName].mult;
 const ROUND_SECS = 90;
 
+// ---------- randy config ----------
+// RANDY is the special photo-sprite enemy (footer prompt 6). His face is
+// RANDY_IMG, a base64-embedded headshot defined at the bottom of this file.
+const RANDY_START    = { x: 13, y: 1 };
+const RANDY_WAKE_MS  = 15000;                        // enters 15s into each round/life
+const RANDY_ENTER_MS = 1800;                         // "RANDY AWAKENS" drama duration
+const RANDY_GROW_MS  = 90000;                        // scales 1.0x -> 2.0x over 90s awake
+const RANDY_SPEED    = 1.2;                          // 20% faster than the ghosts
+const PAC_R = TILE / 2 - 4, RANDY_R = TILE / 2 - 2;  // collision radii (randy's grows)
+const randyStep     = () => ghostStep() / RANDY_SPEED;
+const randyKillDist = () => PAC_R + RANDY_R * randy.scale - 8;
+
 // ---------- helpers ----------
 const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const $ = id => document.getElementById(id);
@@ -192,6 +205,8 @@ const sWaka  = () => { tone(wakaHi ? 440 : 300, 0.09, 'square', 0.15, wakaHi ? 3
 const sBuzz  = () => tone(110, 0.35, 'sawtooth', 0.2, 70);
 const sFruit = () => { tone(660, 0.1, 'square', 0.15, 990); tone(990, 0.12, 'square', 0.12); };
 const sDeath = () => tone(400, 0.6, 'triangle', 0.2, 60);
+const sRandy = () => { tone(65, 1.1, 'sawtooth', 0.28, 40); tone(130, 0.9, 'triangle', 0.18, 55);
+  setTimeout(() => tone(320, 0.5, 'sawtooth', 0.1, 90), 450); };
 const sWin   = () => { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'square', 0.15), i * 130)); };
 
 // ---------- state ----------
@@ -199,10 +214,12 @@ let state = 'ready';           // ready | play | dead | over | victory
 let level = 0, score = 0, lives = 3;
 let timeLeft = ROUND_SECS * 1000;
 let words = [], nextIdx = 0, fadedTo = 0, fadeTimer = 0;
-let pac, ghosts, stunUntil = 0, freezeUntil = 0;
+let pac, ghosts, randy, stunUntil = 0, freezeUntil = 0;
 let fruit = null, fruitTimer = 0, fruitKind = 0;
 let modeTimer = 0, chase = true;
-let last = 0;
+let last = 0, lastDeathBy = '';
+let gameNow = 0;   // game clock: accumulates dt only while playing, so stun/freeze
+                   // timers pause with the game and headless sim tests are deterministic
 
 function reachable(from) {
   const seen = new Set([from.x + ',' + from.y]), q = [from];
@@ -224,6 +241,7 @@ function startLevel(n) {
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     if (!wall(x, y) && ok.has(x + ',' + y)
         && !(x === PAC_START.x && y === PAC_START.y)
+        && !(x === RANDY_START.x && y === RANDY_START.y)
         && !GHOST_STARTS.some(g => g.x === x && g.y === y)) cells.push({ x, y });
   }
   // turnCfg (game room mode) can seed the layout, cap the word count and shorten the clock
@@ -244,8 +262,14 @@ function resetActors() {
   ghosts = GHOST_STARTS.map((g, i) => ({ x: g.x, y: g.y, lx: g.x, ly: g.y, dx: 0, dy: 0, t: 0,
     color: i === 0 ? '#ff4d4d' : '#ff9ee0',
     corner: i === 0 ? { x: 1, y: 1 } : { x: 13, y: 11 } }));
+  // randy sleeps 15s, then dramatically enters, then hunts and grows.
+  // Recreating him here resets his size and wake timer each life and level.
+  randy = { x: RANDY_START.x, y: RANDY_START.y, lx: RANDY_START.x, ly: RANDY_START.y,
+    dx: 0, dy: 0, t: 0, phase: 'dormant', wake: RANDY_WAKE_MS, enterT: 0,
+    age: 0, scale: 1, flashUntil: 0 };
   modeTimer = 0; chase = true;
   stunUntil = 0;
+  freezeUntil = 0;
 }
 
 // ---------- HUD ----------
@@ -309,7 +333,8 @@ document.querySelectorAll('.spd').forEach(b => b.addEventListener('click', () =>
 // ---------- update ----------
 function update(dt) {
   if (state !== 'play') return;
-  const now = performance.now();
+  gameNow += dt;
+  const now = gameNow;
 
   timeLeft -= dt;
   if (timeLeft <= 0) { timeLeft = 0; return gameOver("Time's up! The verse slipped away."); }
@@ -369,12 +394,44 @@ function update(dt) {
       const pick = (cands.length > 1 && Math.random() < 0.15) ? cands[1] : cands[0];
       g.dx = pick[0]; g.dy = pick[1]; g.x += g.dx; g.y += g.dy;
     }
-    if (g.x === pac.x && g.y === pac.y) return caught();
+    if (g.x === pac.x && g.y === pac.y) return caught('ghost');
+  }
+
+  // ---------- randy update ----------
+  // lifecycle: dormant (asleep) -> entering (banner drama) -> active (hunts, grows)
+  if (randy.phase === 'dormant') {
+    randy.wake -= dt;
+    if (randy.wake <= 0) { randy.phase = 'entering'; randy.enterT = 0; sRandy(); }
+  } else if (randy.phase === 'entering') {
+    randy.enterT += dt;
+    if (randy.enterT >= RANDY_ENTER_MS) randy.phase = 'active';
+  } else {
+    randy.age += dt;
+    randy.scale = 1 + Math.min(1, randy.age / RANDY_GROW_MS);   // 1.0x -> 2.0x, capped
+    randy.t += dt;
+    if (randy.t >= randyStep()) {          // 20% faster than the ghosts, and never scatters
+      randy.t = 0;
+      randy.lx = randy.x; randy.ly = randy.y;
+      const dirs = [[1,0],[-1,0],[0,1],[0,-1]].filter(d => !wall(randy.x + d[0], randy.y + d[1]));
+      let cands = dirs.filter(d => !(d[0] === -randy.dx && d[1] === -randy.dy));
+      if (!cands.length) cands = dirs;
+      cands.sort((a, b) => dist2(randy.x + a[0], randy.y + a[1], pac) - dist2(randy.x + b[0], randy.y + b[1], pac));
+      const pick = (cands.length > 1 && Math.random() < 0.1) ? cands[1] : cands[0];
+      if (pick[0] !== randy.dx || pick[1] !== randy.dy) randy.flashUntil = now + 350;  // "!!" on turns
+      randy.dx = pick[0]; randy.dy = pick[1]; randy.x += randy.dx; randy.y += randy.dy;
+    }
+    // pixel-distance collision (not tile equality) so his kill zone grows with him
+    const rp = Math.min(1, randy.t / randyStep()), pp = Math.min(1, pac.t / pacStep());
+    const rcx = (randy.lx + (randy.x - randy.lx) * rp) * TILE + TILE / 2;
+    const rcy = (randy.ly + (randy.y - randy.ly) * rp) * TILE + TILE / 2;
+    const pcx = (pac.lx + (pac.x - pac.lx) * pp) * TILE + TILE / 2;
+    const pcy = (pac.ly + (pac.y - pac.ly) * pp) * TILE + TILE / 2;
+    if (Math.hypot(rcx - pcx, rcy - pcy) < randyKillDist()) return caught('randy');
   }
 }
 
 function onEnterTile() {
-  const now = performance.now();
+  const now = gameNow;
   const hit = words.find(w => !w.eaten && w.x === pac.x && w.y === pac.y);
   if (hit) {
     if (hit === words[nextIdx]) {
@@ -405,11 +462,11 @@ function verseDone() {
   }
 }
 
-function caught() {
-  lives--; sDeath(); renderVerse();
-  if (lives <= 0) return gameOver('The ghosts got you!');
+function caught(by) {
+  lastDeathBy = by; lives--; sDeath(); renderVerse();
+  if (lives <= 0) return gameOver(by === 'randy' ? 'RANDY got you!' : 'The ghosts got you!');
   resetActors();
-  freezeUntil = performance.now() + 1200;
+  freezeUntil = gameNow + 1200;
 }
 
 function gameOver(why) {
@@ -448,10 +505,10 @@ function draw() {
   const pp = Math.min(1, pac.t / pacStep());
   const px = (pac.lx + (pac.x - pac.lx) * pp) * TILE + TILE / 2;
   const py = (pac.ly + (pac.y - pac.ly) * pp) * TILE + TILE / 2;
-  const stunned = performance.now() < stunUntil;
+  const stunned = gameNow < stunUntil;
   const open = 0.25 + 0.2 * Math.sin(pac.mouth / 60);
   const ang = Math.atan2(pac.dy, pac.dx || 1);
-  ctx.fillStyle = stunned && (performance.now() / 100 | 0) % 2 ? '#886' : '#ffe135';
+  ctx.fillStyle = stunned && (gameNow / 100 | 0) % 2 ? '#886' : '#ffe135';
   ctx.beginPath();
   ctx.moveTo(px, py);
   ctx.arc(px, py, TILE / 2 - 4, ang + open, ang - open + Math.PI * 2);
@@ -473,6 +530,58 @@ function draw() {
     ctx.fillStyle = '#22c';
     ctx.beginPath(); ctx.arc(gx - 5 + g.dx * 2, gy - 4 + g.dy * 2, 2, 0, 7); ctx.arc(gx + 5 + g.dx * 2, gy - 4 + g.dy * 2, 2, 0, 7); ctx.fill();
   }
+
+  // ---------- randy draw ----------
+  // his circular-cropped photo, wrapped in a pulsing red/purple aura, bobbing
+  // as he hunts, growing the longer he is awake
+  if (randy.phase !== 'dormant') {
+    const rp = Math.min(1, randy.t / randyStep());
+    const bob = Math.sin(gameNow / 240) * 2.5 * randy.scale;
+    const rx = (randy.lx + (randy.x - randy.lx) * rp) * TILE + TILE / 2;
+    const ry = (randy.ly + (randy.y - randy.ly) * rp) * TILE + TILE / 2 + bob;
+    const throb = 1 + 0.04 * Math.sin(gameNow / 170);
+    const rr = RANDY_R * randy.scale * throb;
+    const fadeIn = randy.phase === 'entering' ? Math.min(1, randy.enterT / 600) : 1;
+    const pulse = 0.55 + 0.45 * Math.sin(gameNow / 190);
+    ctx.save();
+    ctx.globalAlpha = fadeIn;
+    const aura = ctx.createRadialGradient(rx, ry, rr * 0.4, rx, ry, rr * 1.9);
+    aura.addColorStop(0, 'rgba(255,0,60,' + (0.55 * pulse).toFixed(3) + ')');
+    aura.addColorStop(0.6, 'rgba(160,0,255,' + (0.3 * pulse).toFixed(3) + ')');
+    aura.addColorStop(1, 'rgba(80,0,120,0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(rx, ry, rr * 1.9, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(rx, ry, rr, 0, 7); ctx.clip();   // circular crop of the face
+    if (RANDY_IMG.complete && RANDY_IMG.naturalWidth) ctx.drawImage(RANDY_IMG, rx - rr, ry - rr, rr * 2, rr * 2);
+    else { ctx.fillStyle = '#801'; ctx.fillRect(rx - rr, ry - rr, rr * 2, rr * 2); }
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = fadeIn;
+    ctx.strokeStyle = 'rgba(255,' + ((60 + 100 * pulse) | 0) + ',80,0.9)';
+    ctx.lineWidth = 2 + pulse * 2;
+    ctx.beginPath(); ctx.arc(rx, ry, rr, 0, 7); ctx.stroke();
+    if (gameNow < randy.flashUntil) {                          // "!!" when he changes direction
+      ctx.fillStyle = '#ff3355';
+      ctx.font = 'bold ' + (14 + 6 * randy.scale | 0) + 'px Courier New';
+      ctx.fillText('!!', rx, ry - rr - 8);
+    }
+    ctx.restore();
+  }
+  // randy's entrance: dim the whole maze and flash the banner
+  if (randy.phase === 'entering') {
+    const ep = randy.enterT / RANDY_ENTER_MS;
+    ctx.fillStyle = 'rgba(12,0,26,' + (0.6 * Math.sin(Math.PI * ep)).toFixed(3) + ')';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    if ((gameNow / 140 | 0) % 4 !== 3) {                       // flicker
+      ctx.fillStyle = '#ff2244';
+      ctx.shadowColor = '#ff2244'; ctx.shadowBlur = 18;
+      ctx.font = 'bold 34px Courier New';
+      ctx.fillText('RANDY AWAKENS', cv.width / 2, cv.height / 2 - 10);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffaabb'; ctx.font = '13px Courier New';
+      ctx.fillText('…and he is coming for you', cv.width / 2, cv.height / 2 + 22);
+    }
+  }
 }
 
 // ---------- loop ----------
@@ -482,6 +591,14 @@ function loop(ts) {
   draw();
   requestAnimationFrame(loop);
 }
+// ---------- randy sprite data ----------
+// a small square crop of assets/randy.png, JPEG-compressed and base64-embedded
+// at build time so the game stays one self-contained file (no runtime fetches);
+// draw() clips it to a circle
+const RANDY_B64 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAkACQAAD/4QCSRXhpZgAATU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAACQAAAAAQAAAJAAAAABAAOShgAHAAAAEgAAAHigAgAEAAAAAQAAAHCgAwAEAAAAAQAAAHAAAAAAQVNDSUkAAABTYwAAAAAAAAAA/+0AOFBob3Rvc2hvcCAzLjAAOEJJTQQEAAAAAAAAOEJJTQQlAAAAAAAQ1B2M2Y8AsgTpgAmY7PhCfv/iAihJQ0NfUFJPRklMRQABAQAAAhhhcHBsBAAAAG1udHJSR0IgWFlaIAfmAAEAAQAAAAAAAGFjc3BBUFBMAAAAAEFQUEwAAAAAAAAAAAAAAAAAAAAAAAD21gABAAAAANMtYXBwbAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACmRlc2MAAAD8AAAAMGNwcnQAAAEsAAAAUHd0cHQAAAF8AAAAFHJYWVoAAAGQAAAAFGdYWVoAAAGkAAAAFGJYWVoAAAG4AAAAFHJUUkMAAAHMAAAAIGNoYWQAAAHsAAAALGJUUkMAAAHMAAAAIGdUUkMAAAHMAAAAIG1sdWMAAAAAAAAAAQAAAAxlblVTAAAAFAAAABwARABpAHMAcABsAGEAeQAgAFAAM21sdWMAAAAAAAAAAQAAAAxlblVTAAAANAAAABwAQwBvAHAAeQByAGkAZwBoAHQAIABBAHAAcABsAGUAIABJAG4AYwAuACwAIAAyADAAMgAyWFlaIAAAAAAAAPbVAAEAAAAA0yxYWVogAAAAAAAAg98AAD2/////u1hZWiAAAAAAAABKvwAAsTcAAAq5WFlaIAAAAAAAACg4AAARCwAAyLlwYXJhAAAAAAADAAAAAmZmAADypwAADVkAABPQAAAKW3NmMzIAAAAAAAEMQgAABd7///MmAAAHkwAA/ZD///ui///9owAAA9wAAMBu/8AAEQgAcABwAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICBAICBAUEBAQFBwUFBQUHCQcHBwcHCQsJCQkJCQkLCwsLCwsLCw0NDQ0NDQ8PDw8PEREREREREREREf/bAEMBAwMDBAQEBwQEBxIMCgwSEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEv/dAAQAB//aAAwDAQACEQMRAD8A/EOvuj9hr9jvV/2pfiB5+tJLbeEtJdX1S7XKmVuq20Tf33/iI+6vPXFfJ/w08Aa58U/iBo/w68NoXvdYvI7SLjIXefmc+yrlj7Cv7Lfgv8I/CfwN+Gul/DPwbCIrTToQjPgBppTzJK57s7ZJ/LoKxjG5pJ2O78PeH9H8KaFZ+GfD1ulrY2ECW1tBGMLHFGoVVH0ArnfiN8R/CHwq8J3fjPxreR2dlaRl2Z2ALEdFQHqx7AV02tavYaBpU+s6pMlvbW0bSyyynaiIoyWY+gFfy6ft6/tk3Hx/8TP4W8Llo/DmnTEwsxw1y6/L5jf3VPZR+Nat2QoR5nqZX7Vv/BQn43fHLWbzQfBt9JoXhneUitbVxHLKgPWVwcnPpnHtX5tT2988jTXJ8x25ZmbJJ+tTXFzEGIJz7LwP8as6Zousa1L5Ol2skxPTYpP61HPyrmkzdQc3ywRzrRunz4rtPCvi3XdC1CPVPD93LZ3UJBV4nKMMehXBFe1+HP2afi54lsFm0bSnDNwTMQq49hVXWv2SPjx4eQ3z6M8qpyfIYOfyFcv9oYZvl9or+p0rLsVFcyptr0Ps/wCEH/BST9pjwxbxWM2rw6wkR2m31eMSMwH8PnLhx7Ek1+l/we/4Kt/B/wAU3qeHfjBY3HhC/wAhHnl/fWZY8Z3qNyA+pBHvX82F1Z+JvDM+NYsLi2K8OksbKfzIqzqHjKHVrD7Hex75Ih+5mONwx/C3qK0jVlfTVGdSjG3vKzP7gPDXirw14y0qPXPCl/bajZzAMk9rIssbA8jDKSK3yM8Gv4yf2bf2yfir+zN4jF74HuS2lzyKbzS7jL20gB5wOqnHQrg1/Wp8CfjR4Z+PPw4sPiD4ZZQl1EpmhDBjFIRkqSP0rpTucLVmfjb/AMFNv2HdM8O2lx+0Z8I7IQW+/d4g0+BfkQucfa41A4BJ/egcc7vWvw7r+6fWNJ03X9KudD1iFLi0vIXt54ZBlXjkUqykehBxX8Zf7S3wnf4IfHXxL8MgG8jTr5/sjMMFraXEkJ/74YD8KzmralRZ/9DY/wCCPvwCsro6v+0RrsQkkhkbSdI3jOxsBriVffBCA+m71r95K+Lf+Ce3giXwH+yP4R0+6UJNe2z6lIMYObuRpFz77Sor7B1fUrXRtJutXvnEcNrDJPI56KsalifwApRVkN6s/Ev/AIKyftPw6HHafAjw1fHzHj+16vFA2GIP+qicjoP4iPpX8/2k6V4j8c6yml6JC888pwscY4A/wrvPif4h174zfGXVNRtJZdRvNZ1SZ0lf78peQ7foAuAB2Ar9qv2WP2WtF+FPhG31TW4El1Sdd80jDJBP8I9hXDjcV7GPuq8mengMI67tLSK3Pjb4QfsFXE8EWqeO3yzgMYR0Hsa+8vCf7PngjwjbpBZ2sfy99oyfxr6QJhQYjXAHYVnyM7vhRXzdd1KrvUlc+vw1KlSSVKNipp2lQ2kQgtI1VR0CiurtNPjlAVgPxrJ055VLI4610lkxU5rzqtKKex33dr3OZ8S/CjwX4ttmt9e0+C43DBLICf5V+dX7U37EHhSHwZd+K/ANqbe9tUMiwwj5ZAOSCPpX6wwfvcCk1vSINT0yWzuFDo6kEHuCKqhKdGaqUnaxy14QqxcKivc/jzuIpbaZoJgVdDgg9iK/oF/4InXXim4sfGEdzJO2kxfZ0hVsmJZjuLYz3we1fAH7Sv7NM+l6pd6xoMIhYO7mIdGBY4H1xX3p/wAEY/jRp1kfEH7P2qqsN68h1a0OMNIFASZD7rwRX3GExUMRT5onweMwk8PUcZbH77V/K9/wVRmgk/bE1dIVCsmnaeshH8TeQDk/gQK/qhr+cL/gsD8Jm8NfGXR/izaKBb+JbH7NPzz9pscLn6GJk/Kuiexyx3P/0f2l+BBgPwT8Im2IMf8AYOn7SvT/AI90rG/aWt9auv2ffGdt4cjeW+k0O9WBI/vMxibge+M147/wT18Vy+L/ANkLwde3EgkktbWSxc9x9mlaMA++0CvsHWLM6jpF1p69Z4JIhn/bUr/WktgZ/Jl/wTy+Gum6x8QNQ+IviwLHYaBBnfL90Suev4AGv0q8SftofBfRr6XSIbzeIeN+0qhx/dz1rgvhH8Ov+Ee8C+L/AALew+TeLMlhdRBdp81AysOPzB/GvHbz9gbR7/8A4mXiLVZlRhuWEnJAPqa8bEzp+1k6p9JgYVFRj7JH1N4Q/aZ+F/jeY2+jX0RkzjYTtP5Gvak1S0uIVuYT8p5r8sJf2SfDvhbVlu/DuoTJJE2VO7rivv8A+H2kalL4egtrksXTC7s9cd68qtWpXvSPew0atv32jNvxZ8YvB/gKDz9bnWMscKD1NeFSft4fDSJ5YNPgluWiOPlxgn/Cofjh8ErPxjexw6xclV6IinDe9YXgj9mT4Q6Yxt77yxLIAC7sM/zrnjWoON5J3Naka3MlFqx7R8Ov2x/Cni/Xo9ETT7gecwWOVAWGT/eGOB75r7mWGO9tTs6OMfmK+V/Af7P/AIS8EML7w7HFJG/zE4yQfX6V9PaT5lpCtvyy44Y8Vi5RcvcWhEk0tXqfBH7Q/gmbTYpbq6TfE2DuPXI7V+aX7LniX/hXP7bvhHWbPzIo7vVBZzKhwWS5zGc+xJBxX7RftSWa3nw5uJQPmAKgjjnHHP14r8QPhBYT337XPgWKMkM3iC0246gK4Nepkt1Wkjx86SdFOx/YbX5Gf8FivDsWofALQ/ERwH03XEUepW4idSPzUH8K/XOvyv8A+CvOoW1t+zBa2MozJc69aiM+mxZGP6V9RLY+UW5//9L2n/gjd4q8Waj8KPEvhO/t2Oj6bqaS2V0Tx5twmZogP9narf8AAq/ZOvij/gnr8NYPhn+yh4Xs/L2XOqwNq90cYJkuzvXP0TaPwr7OvLuGwtJb65O2OFGkc+gUZNStFqN6vQ+MvjTo9hpfibUtT0S3Rrq5jjmlUYUPMFwNx9SMZNfkN8Xvh/8AGzxHpmo6h4g8TRw6i8imzhtLkwwQRg/MjpwzHH8Wa/V/xLq134svpdbAwlwd6j0X+EflXkGueEvC2ouZ9asLeZhzukQE189iajVV1In1+Cw69kqc/wAD8tvgl4e+LGna8uneJdVj1izfKzYcv5QA4ZWI5Oeo9K/U34d26w2KQTEnD4XPpWZYaLoaEWOl20cMZ4wihR+lenaBpdhbtFGONretefPnqT57HpxUacOS7/M8D+Omk6rZx3GtaGm64EZEW4EqHPAJC5OB14r86db+Dr+PZLBr/wAXPaahEzG6kcuqsxORhCRtC9AK/a7WYIFs5ZGUNtGeRmvKx4e8LazN5t1YwSOe7IpNc+HrVINqFrm86cKsbTWh5D8I/ht418Hm1vfDPjAX9kkarcWU0ZeJ3HBdGzlM+gyK+4bFpJbNHmA3kchema840fw7p9mnladBHCD2RQB+leg2FvJaxgSHOPShUZKTnMxqtWSj0PAv2kkkl+FWolBlkKsB9DX43/s7aZeX/wC2V4EjEZMg15HK/wCym5ifwAr9uPi1ZtrXgvUNOjXe0iYUDuc8V5Z4T+A3gzwTrOl+J9NSMeIbOB3tZ+cpKy/M/H1xWmDxscPV5mrmGKwMsVS9mnZn6515t8WvhP4K+NngO/8Ah14+tRdaffxlW6B43H3ZI252uh5B/pXy5+zJ8XPiPq3jW++HfxIuFvXEbXFrcbQrAKfmQ46j0r7sr63CYqGJp+0h6HyOY5fVwNd0Ku+j07M//9P9qfgaiR/BbwkkYwBoWn4A/wCvdK2Pic06/D/V/s33zaSAfiMGvOf2U/FFr4y/Zu8E+ILTG2XQ7RCAc4aKMRsPqCpr2bxLYNqvh+805RkzQOgB9SOKiavBryNKTUakW+58GLq9lY6VHHIQNqAY+leJ/ED4k6H4etHvbuRRg4AzyT9Ks+P5tQ0xZE2keWMMvoRXyW+iTeJNYTW/EhP2aJ90URPUjvivkataTfsz7/DwhGPtGz37wp8QfCy6ePFXi7UktIWl8uOB2CAnrySRXp9p8WvCCXCS28itFwykEEFfUH0r5x1/4c6T4y0hLa/s4hDH86eZ6+teeJ8KdatZ1sdNuUitNvl7BggKew54rOc5U6em5rCHtJ3sfoh/wl3gjxjZzJpGqQhxES6rICV49Aa+OPCnxpex8RNo+uFtm9vs87jG9QcdfWtTwD8EdN0C6+2W9rDI5GWePHOeucVP8QfAHhme7S0vALdnIKMONjdiK4lNuXNY6Vyw91n1Z4V8Y2GolSHVsjgivULm7j8jfEcj2r8+PDGheLPCl2tvvM0HVZBzla+sNA1W4urKIy5PHOameOb90ieGjfmR0UrC+1Bbc8KzAGvnNPGHivw78Wr7TdVKz2bXCpa8dEPHB6/WvoCK5jgu1kkbblsA9cE9KNZ8DWF+0ep2dt9p1ATK8Bzkbj/Sso0nU95LU3oVqdKTVRaNWO0+Bvg95fi1qXivOYba2ESH/bl5I/AV9rV538M/B7+EPDi292Q13cN51yw7u3b8OlehkgDJ4FfeZfQdGgovd6n5/nON+t4uVRPRWS9Ef//U+gf+CQ3xoi8VfCHUfg3qEhN74ZuTcW4PezumLDH+5JuB/wB4V+vdfyn/APBMn4rQ/DL9qjS7DUJPLsvEkEmjyknCiSTDwE9v9YoXn+9X9WFTB3RUlqfnp+0JoMen+MbhdmIrtRKMDj5uv61+fXxh0rxZYwre+FYvOEaqUQd2Q5wfY4xX7AftGeEZtX8PReILNN72R/e4HPlnv+Br4XultTDEzgElsYr5TMKLp4pu2j1PsMuxHtcKlfVaHzr8C7zxH8YvBK+INd16y8P3L3ctt9hlx5gMQOchyMdBgAdK97X9nCOS/tJrjxlH5c0PmNjywfM4+7zytc94k8OeEbaIaw2nWzznnzCArjPU5x3Fcxa/EbwdY2y2ktvbh4uFDBG2jGPT0rKUaLbbX4n0FCGKlTTo10vVI9FsvDXh3w7fLDbfEKxMgs5bl0Zo8b4zjqG4XHXvXyJ8afG3xQv/AIg2ngrSntdXtLbZcyalYg4VGAJRzkr1PHOTX2B4YuvDHitD5thZyRMysQUjCkr0OFXqK7vxBpmh2umeRZWsMSvjIjQKCR34rifsYSco6hXjWS5a1RN+SRxXgBNSk8N2w1QHzVHQ9h2r1rTDhPoa5y1SO2sYdg27gOlaCXzJlEPQZNeQ9Zsp/CfUfwR0G3unvdXu41dVxCm8ZHqete+Wfh7RbCc3NnbRRue6r/L0rlvhdpQ0rwTZIwxJMnnyfV+f5V6DjnNfpGAw6pYanFrWx+dZhipVcRUknpf8ha/L/wD4KW/ta2fwW+Gk3wq8H3YHirxHAYj5TfPZ2T8SStj7rOMonfqe1dz+3X+2xd/so6NZaToGiTX+s61DI1jdzjbYwlDhi7A7ndcg7ABkYycV/Lz448b+KfiP4rvvG/jW8k1DVNRlM1zcSnJZj2A6BQOAo4A4FdcpW0OKK6n/1fxT0nVL7Q9Vttb0uQxXNnMlxDIOCskbBlI+hFf2O/sr/H7Qv2kPgzpfxF0tkW7ZBb6nbA5a3vIwBIpHYH7y+qkV/GlX6W/8EtPiP8S/DX7SFn4F8IkzaPryuNYtnDNGscKM6zjH3XUjaD0OcGsYOzNJI/qGnghuoXt7hQ8bqVZW5BB6g1+fvxm+EV54J1D/AISPSIzLpLuSwAz5DNwA3+znoa/QevKPjSYpfh9f2Mwys6BT9MissZQhUptyWx0YHETpVUovRn5vahp2m6pZNBOQUwBx3NeF6h8HtG1O886OQKCelbHi618a6F5k+gs11Gn3Ix98fX1FePv8T9c0253XMMqSLkFZAR9a+Zcbq8T7GE7aM+sfAHg2x8Mw8bMDksDkYr1C7t7C8XEjgquDu9fpXw5onxe1ISBWJUN13HOM9q9g0nxjrOo2+y3QvvOdzZAUeorzqsLatHTGfNse33N5aNIsaHhTitTS7CPUJxOfuKcHHevMtI82eQCY/Nnn6V7doyJFahEHSuGHKpaHVJPlszqfhZ+2P4Y17xuvwj1DT5ob2Cc2MUsXzq5j4yR2GBzX3QCCMjkV+ZX7Lf7OyaP8W/FHxs1jcRd3kkWmxNyAP+Wkg+p4H0r9JrJzjyz06iv0nC8zowk+yPznGqCrSjBHy1+2r+zzZ/tH/AnU/CMaKNWslOoaRLjLLcwqSEz6SjKH6g9q/kDuba4srmSyvEaOaF2jkRhgqynBBHqDxX92NfkL+0//AMEp/CfxT17VPiJ8JdWbRda1Gd7ueyux5ljLNIdzlSo3xbjz/EM9q0nG+qOeLP/Z';
+const RANDY_IMG = new Image();
+RANDY_IMG.src = RANDY_B64;
+
 // headless self-test: open with #selftest to assert the speed setting changes movement math
 if (location.hash === '#selftest') {
   const saved = speedName, out = [];
@@ -853,9 +970,91 @@ if (location.hash === '#roomtest') {
 }
 
 // ---------- boot ----------
+// ---------- headless sim test ----------
+// open with #simtest: drives update() synchronously with fixed 16ms steps (no
+// rAF, no wall clock) and asserts randy's spawn time, speed, growth, and lethal
+// collision. Results land in document.title and a hidden <pre id="simout">.
+function runSimTest() {
+  const res = { checks: [], stepMs: {} };
+  const ok = (name, pass, info) => res.checks.push({ name, pass: !!pass, info: String(info) });
+
+  // 1) randy's step time is ghostStep/1.2 at every speed setting
+  const savedSpeed = speedName;
+  let speedPass = true;
+  for (const n of Object.keys(SPEEDS)) {
+    speedName = n;
+    res.stepMs[n] = { ghost: +ghostStep().toFixed(2), randy: +randyStep().toFixed(2) };
+    if (Math.abs(randyStep() - ghostStep() / RANDY_SPEED) > 0.001) speedPass = false;
+  }
+  speedName = savedSpeed;
+  ok('randyStep = ghostStep/1.2 at all speeds', speedPass, JSON.stringify(res.stepMs));
+
+  // 2) scripted round at Classic: pac evades by teleporting whenever a hunter
+  //    closes in, and "eats fruit" (timeLeft top-ups) so the round never ends
+  speedName = 'classic';
+  score = 0; lives = 99; startLevel(0); state = 'play'; gameNow = 0;
+  const DT = 16;
+  let sim = 0, spawnAt = -1, activeAt = -1, scaleAtActive = -1, scale45 = -1, scaleCap = -1;
+  let ghostMoves = 0, randyMoves = 0, moveWindowEnd = -1, gPrev = null, rPrev = null;
+  const openTiles = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (!wall(x, y)) openTiles.push({ x, y });
+  const teleport = (who, to) => { who.x = who.lx = to.x; who.y = who.ly = to.y; who.dx = who.dy = 0; who.t = 0; };
+  const farthestFrom = hunters => openTiles.reduce((best, c) => {
+    const d = Math.min(...hunters.map(h => dist2(c.x, c.y, h)));
+    return d > best.d ? { c, d } : best;
+  }, { c: openTiles[0], d: -1 }).c;
+
+  while (sim < 200000 && scaleCap < 0) {
+    if (timeLeft < 20000) timeLeft = 85000;
+    const hunters = ghosts.concat(randy.phase === 'active' ? [randy] : []);
+    if (hunters.some(h => dist2(h.x, h.y, pac) <= 8)) teleport(pac, farthestFrom(hunters));
+    update(DT); sim += DT;
+    if (spawnAt < 0 && randy.phase !== 'dormant') spawnAt = sim;
+    if (activeAt < 0 && randy.phase === 'active') {
+      activeAt = sim; scaleAtActive = randy.scale; moveWindowEnd = sim + 10000;
+      gPrev = { x: ghosts[0].x, y: ghosts[0].y }; rPrev = { x: randy.x, y: randy.y };
+    }
+    if (activeAt > 0 && sim <= moveWindowEnd) {
+      if (ghosts[0].x !== gPrev.x || ghosts[0].y !== gPrev.y) { ghostMoves++; gPrev = { x: ghosts[0].x, y: ghosts[0].y }; }
+      if (randy.x !== rPrev.x || randy.y !== rPrev.y) { randyMoves++; rPrev = { x: randy.x, y: randy.y }; }
+    }
+    if (activeAt > 0 && scale45 < 0 && randy.age >= 45000) scale45 = randy.scale;
+    if (activeAt > 0 && scaleCap < 0 && randy.age >= 95000) scaleCap = randy.scale;
+  }
+  ok('randy wakes ~15s into the round', spawnAt >= RANDY_WAKE_MS && spawnAt <= RANDY_WAKE_MS + 100, spawnAt + 'ms');
+  ok('randy starts at 1.0x', Math.abs(scaleAtActive - 1) < 0.02, scaleAtActive);
+  ok('randy ~1.5x after 45s awake', scale45 > 0 && Math.abs(scale45 - 1.5) < 0.02, scale45);
+  ok('randy capped at 2.0x by 95s', scaleCap === 2, scaleCap);
+  ok('randy outpaces ghosts ~1.2x (tile moves in 10s)',
+    ghostMoves > 0 && randyMoves / ghostMoves > 1.05 && randyMoves / ghostMoves < 1.35,
+    randyMoves + ' vs ' + ghostMoves);
+
+  // 3) grown collision radius: at 2.0x, a full adjacent tile is in the kill zone
+  ok('kill radius grew with scale', randyKillDist() > TILE && randyKillDist() < TILE * 1.5, randyKillDist() + 'px @2x');
+
+  // 4) collision costs a life: park the ghosts far away, drop pac onto randy
+  ghosts.forEach(g => teleport(g, farthestFrom([randy])));
+  teleport(pac, { x: randy.x, y: randy.y });
+  const livesBefore = lives;
+  update(DT);
+  ok('randy collision costs a life', lives === livesBefore - 1 && lastDeathBy === 'randy',
+    livesBefore + '->' + lives + ' by ' + lastDeathBy);
+  ok('randy resets after a death', randy.phase === 'dormant' && randy.scale === 1 && randy.age === 0,
+    randy.phase + ' scale ' + randy.scale);
+
+  const pass = res.checks.every(c => c.pass);
+  document.title = (pass ? 'SIMTEST-PASS' : 'SIMTEST-FAIL ' + res.checks.filter(c => !c.pass).map(c => c.name).join('; '));
+  const pre = document.createElement('pre');
+  pre.id = 'simout'; pre.style.display = 'none'; pre.textContent = JSON.stringify(res, null, 1);
+  document.body.appendChild(pre);
+  draw();   // one frame so a screenshot shows the end state
+}
+
 setSpeed(speedName);
 startLevel(0);
-requestAnimationFrame(loop);
+if (location.hash === '#simtest') {
+  try { runSimTest(); } catch (e) { document.title = 'SIMTEST-FAIL exception: ' + e.message; }
+} else requestAnimationFrame(loop);
 </script>
 </body>
 </html>
