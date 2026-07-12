@@ -20,7 +20,7 @@
   .spd { background:#141430; color:#aab; border:1px solid #2a2a5a; border-radius:6px; padding:3px 12px; margin:0 3px; font-family:inherit; font-size:13px; cursor:pointer; }
   .spd.on { background:#ffd54a; color:#000; border-color:#ffd54a; font-weight:bold; }
   #wrap { position:relative; touch-action:none; }
-  canvas { background:#000; border:3px solid #2a2a5a; border-radius:6px; display:block; max-width:94vw; height:auto; touch-action:none; }
+  canvas { background:#000; border:3px solid #2a2a5a; border-radius:6px; display:block; touch-action:none; image-rendering:pixelated; }
   #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(0,0,20,0.85); font-size:20px; text-align:center; gap:12px; border-radius:6px; }
   #overlay.hidden { display:none; }
   #overlay .big { font-size:30px; color:#ffd54a; }
@@ -163,6 +163,7 @@ function startLevel(n) {
   renderVerse();
   $('verseref').textContent = v.ref;
   $('level').textContent = (level + 1) + '/' + VERSES.length;
+  fitCanvas();   // verse bar height may have changed, refit the board
 }
 
 function resetActors() {
@@ -397,6 +398,19 @@ function draw() {
     ctx.beginPath(); ctx.arc(gx - 5 + g.dx * 2, gy - 4 + g.dy * 2, 2, 0, 7); ctx.arc(gx + 5 + g.dx * 2, gy - 4 + g.dy * 2, 2, 0, 7); ctx.fill();
   }
 }
+
+// ---------- responsive sizing ----------
+// Internal resolution stays 540x468; only the CSS presentation scales, letterboxed
+// to min(viewport width, viewport height minus the HUD above the board).
+function fitCanvas() {
+  const availW = Math.max(180, document.documentElement.clientWidth - 30);
+  const availH = Math.max(180, window.innerHeight - wrap.offsetTop - 18);
+  const scale = Math.min(availW / cv.width, availH / cv.height);
+  cv.style.width  = Math.round(cv.width  * scale) + 'px';
+  cv.style.height = Math.round(cv.height * scale) + 'px';
+}
+window.addEventListener('resize', fitCanvas);
+window.addEventListener('orientationchange', fitCanvas);
 
 // ---------- loop ----------
 function loop(ts) {
